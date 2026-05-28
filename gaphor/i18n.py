@@ -1,6 +1,6 @@
 """Internationalization (i18n) support for Gaphor.
 
-Translate text in to your native language using the gettext() function.
+Translate text into your native language using the gettext() function.
 """
 
 from __future__ import annotations
@@ -14,6 +14,8 @@ import os
 import sys
 
 import defusedxml.ElementTree as etree
+from babel import Locale
+from babel.core import UnknownLocaleError
 
 log = logging.getLogger(__name__)
 
@@ -44,8 +46,32 @@ def _get_os_language() -> str:
     return ""
 
 
+def _catalog_name(loc: Locale) -> str:
+    """Map a parsed Babel locale to a gettext catalog directory name."""
+    if loc.language == "zh" and loc.script == "Hans":
+        return "zh_Hans"
+    if loc.territory:
+        return f"{loc.language}_{loc.territory}"
+    if loc.script:
+        return f"{loc.language}_{loc.script}"
+    return str(loc.language)
+
+
+def _resolve_language(lang: str) -> str:
+    """Map a locale string to a gettext catalog name, with a POSIX fallback."""
+    if not lang:
+        return ""
+    tag = lang.replace("-", "_")
+    try:
+        return _catalog_name(Locale.parse(tag))
+    except (UnknownLocaleError, ValueError):
+        return tag.partition("@")[0].partition(".")[0]
+
+
 @functools.lru_cache(maxsize=2)
-def translation(lang) -> _gettext.GNUTranslations | _gettext.NullTranslations:
+def translation(lang: str) -> _gettext.GNUTranslations | _gettext.NullTranslations:
+    """Load translations for *lang*, falling back to English when missing."""
+    lang = _resolve_language(lang)
     try:
         return _gettext.translation(
             "gaphor", localedir=str(localedir), languages=[lang, "C"]
@@ -72,6 +98,7 @@ def i18nize(message):
 
 @functools.cache
 def translated_ui_string(package: str, ui_filename: str) -> str:
+    """Return UI XML from *package* with translatable strings passed through gettext."""
     with (importlib.resources.files(package) / ui_filename).open(
         encoding="utf-8"
     ) as ui_file:
